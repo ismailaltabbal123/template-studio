@@ -58,6 +58,8 @@ main{max-width:1600px;margin:auto;padding:12px;display:grid;gap:12px;grid-templa
 .th canvas{width:100%;height:100%;object-fit:contain;display:block}
 .th.act{border-color:var(--acc)}
 .th .ck{position:absolute;top:3px;inset-inline-start:3px;width:28px;height:28px;min-height:0;padding:0;border-radius:7px;background:#000a;border:2px solid #fff;color:#fff;font-size:14px;line-height:1}
+.th .rm{position:absolute;top:3px;inset-inline-end:3px;width:28px;height:28px;min-height:0;padding:0;border-radius:7px;background:#d93a3fdd;border:2px solid #fff;color:#fff;font-size:17px;line-height:1}
+.th .rm:hover{background:#e5484d;border-color:#e5484d}
 .th.sel .ck{background:var(--ok);border-color:var(--ok);color:#000}
 .th .dot{position:absolute;bottom:4px;inset-inline-end:4px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px #000;display:none}
 .th.edt .dot{display:block}
@@ -103,9 +105,10 @@ main{max-width:1600px;margin:auto;padding:12px;display:grid;gap:12px;grid-templa
       <button id="prev" aria-label="الصورة السابقة">›</button>
       <button id="next" aria-label="الصورة التالية">‹</button>
       <button id="before" disabled aria-pressed="false" title="اضغط مطوّل أو زر \">قبل / بعد</button>
-      <button id="undo" disabled title="Ctrl+Z">تراجع</button>
-      <button id="redo" disabled title="Ctrl+Shift+Z">إعادة</button>
+      <button id="undo" disabled title="Ctrl+Z">↶ تراجع</button>
+      <button id="redo" disabled title="Ctrl+Y">↷ إعادة</button>
       <button id="reset" disabled>إعادة ضبط</button>
+      <button id="delOne" disabled>حذف الصورة</button>
     </div>
     <span id="edTitle"></span>
   </div>
@@ -169,7 +172,7 @@ kbd{font:12px ui-monospace,monospace;background:var(--pan2);border:1px solid var
   <details open><summary>نسخ ولصق التعديلات</summary><div class="bd">
     <div class="row"><button id="copy" disabled>نسخ التعديلات</button><button class="pri" id="paste" disabled>لصق على المحدد</button><button id="pasteAll" disabled>لصق على الكل</button></div>
     <div class="chk" id="pg"></div>
-    <p class="mut" style="margin:0">اختصارات: <kbd>Ctrl+Shift+C</kbd> نسخ · <kbd>Ctrl+Shift+V</kbd> لصق · <kbd>\</kbd> قبل/بعد · <kbd>←</kbd><kbd>→</kbd> تنقل</p>
+    <p class="mut" style="margin:0">اختصارات: <kbd>Ctrl+Shift+C</kbd> نسخ · <kbd>Ctrl+Shift+V</kbd> لصق · <kbd>Ctrl+Z</kbd> تراجع · <kbd>Ctrl+Y</kbd> إعادة · <kbd>Delete</kbd> حذف · <kbd>\</kbd> قبل/بعد · <kbd>←</kbd><kbd>→</kbd> تنقل</p>
     <p class="note" id="note"></p>
   </div></details>
 
@@ -338,13 +341,15 @@ async function addPhotos(files){
       const img=await loadImg(f);
       const el=document.createElement('div');el.className='th';el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',f.name);
       const cv=document.createElement('canvas'),ck=document.createElement('button');ck.className='ck';ck.textContent='✓';ck.setAttribute('aria-label','تحديد');
-      const dot=document.createElement('span');dot.className='dot';el.append(cv,ck,dot);
-      const p={name:f.name,img,adj:def(),last:def(),undo:[],redo:[],sel:false,el,cv};
-      el.addEventListener('click',e=>{if(e.target===ck){p.sel=!p.sel;grid();return}setAct(p)});
+      const rm=document.createElement('button');rm.className='rm';rm.textContent='×';rm.setAttribute('aria-label','حذف '+f.name);rm.title='حذف الصورة';
+      const dot=document.createElement('span');dot.className='dot';el.append(cv,ck,rm,dot);
+      const p={name:f.name,img,adj:def(),last:def(),sel:false,el,cv};
+      el.addEventListener('click',e=>{if(e.target===ck){p.sel=!p.sel;grid();return}if(e.target===rm){removePhotos([p],'حذف «'+p.name+'»');return}setAct(p)});
       el.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target===el)setAct(p)});
       S.ph.push(p);fresh.push(p);
     }catch(e){}
   }
+  if(fresh.length)record({type:'add',label:'إضافة '+fresh.length+' صورة',items:fresh.map(p=>({p,i:S.ph.indexOf(p)}))});
   grid();queue(fresh);
   if(!S.act&&S.ph.length)setAct(S.ph[0]);
 }
@@ -369,7 +374,7 @@ function syncPanel(){
   $('s-ms').closest('.sl').style.opacity=a.bw?'.35':'1';$('s-mh').closest('.sl').style.opacity=a.bw?'.35':'1';
   $('hslNote').textContent=a.bw?'في الأبيض والأسود، شريط الإضاءة يتحكم في درجة الرمادي لكل لون.':'اختار لون، وعدّل الصبغة والتشبع والإضاءة متاعه بس.';
   for(const b of ['reset','copy','before','pSave'])$(b).disabled=!S.act;
-  $('undo').disabled=!S.act||!S.act.undo.length;$('redo').disabled=!S.act||!S.act.redo.length;
+  $('delOne').disabled=!S.act;histUI();
 }
 
 /* preview */
@@ -407,7 +412,52 @@ function setAct(p){
   S.act=p||null;S.before=false;$('before').setAttribute('aria-pressed','false');
   $('edTitle').textContent=p?p.name:'';syncPanel();grid();preview();
 }
-function commit(p){p.undo.push({...p.last});if(p.undo.length>60)p.undo.shift();p.redo=[];p.last={...p.adj};queue([p]);if(p===S.act)syncPanel()}
+/* ---------- global history (Ctrl+Z / Ctrl+Y) ---------- */
+const HS={past:[],fut:[]};
+function histUI(){
+  const u=HS.past[HS.past.length-1],r=HS.fut[HS.fut.length-1];
+  $('undo').disabled=!u;$('redo').disabled=!r;
+  $('undo').title=u?'تراجع: '+u.label+' (Ctrl+Z)':'ما فيش حاجة للتراجع';
+  $('redo').title=r?'إعادة: '+r.label+' (Ctrl+Y)':'ما فيش حاجة للإعادة';
+}
+function record(e){HS.past.push(e);if(HS.past.length>150)HS.past.shift();HS.fut=[];histUI()}
+function commit(list,label){
+  if(!Array.isArray(list))list=[list];
+  const items=[];
+  for(const p of list){if(ALL.some(k=>p.adj[k]!==p.last[k]))items.push({p,before:{...p.last},after:{...p.adj}});p.last={...p.adj}}
+  if(items.length)record({type:'adj',label:label||'تعديل',items});
+  queue(list);syncPanel();
+}
+const tplState=()=>({tpl:S.tpl,mode:S.mode,fit:S.fit});
+function setTplState(st){
+  S.tpl=st.tpl;S.mode=st.mode;S.fit=st.fit;
+  for(const [id,v] of [['mode',S.mode],['fit',S.fit]])for(const x of $(id).children)x.setAttribute('aria-pressed',String(x.dataset.v===v));
+  if(S.tpl){$('tplImg').src=S.tpl.src;$('tplSize').textContent=S.tpl.naturalWidth+' × '+S.tpl.naturalHeight+' بكسل'}
+  $('tplBox').hidden=$('tplX').hidden=!S.tpl;$('tplDrop').hidden=!!S.tpl;
+  queue(S.ph);preview();
+}
+function removePhotos(list,label){
+  if(!list.length)return;
+  const items=list.map(p=>({p,i:S.ph.indexOf(p)})).filter(x=>x.i>=0).sort((a,b)=>a.i-b.i);
+  const set=new Set(list),ai=S.ph.indexOf(S.act);
+  S.ph=S.ph.filter(p=>!set.has(p));
+  record({type:'del',label,items});
+  if(S.act&&set.has(S.act))setAct(S.ph[Math.min(ai,S.ph.length-1)]||null);else grid();
+  note('تم '+label+' · تقدر ترجعها بـ تراجع');
+}
+function applyHist(e,dir){
+  if(e.type==='adj'){
+    for(const it of e.items){it.p.adj={...(dir==='undo'?it.before:it.after)};it.p.last={...it.p.adj}}
+    queue(e.items.map(i=>i.p));
+    if(e.items.length===1&&S.ph.includes(e.items[0].p))S.act=e.items[0].p;
+  }else if(e.type==='del'||e.type==='add'){
+    const ins=(e.type==='del')===(dir==='undo');
+    if(ins){for(const it of e.items)S.ph.splice(Math.min(it.i,S.ph.length),0,it.p);queue(e.items.map(i=>i.p));S.act=e.items[0].p}
+    else{const set=new Set(e.items.map(i=>i.p));S.ph=S.ph.filter(p=>!set.has(p));if(!S.ph.includes(S.act))S.act=S.ph[0]||null}
+  }else if(e.type==='tpl')setTplState(dir==='undo'?e.before:e.after);
+}
+function undo(){const e=HS.past.pop();if(!e)return;applyHist(e,'undo');HS.fut.push(e);setAct(S.act);note('↶ تراجعت عن: '+e.label)}
+function redo(){const e=HS.fut.pop();if(!e)return;applyHist(e,'redo');HS.past.push(e);setAct(S.act);note('↷ رجّعت: '+e.label)}
 
 const panel=document.querySelector('.panel');
 let tt=0;
@@ -417,17 +467,16 @@ panel.addEventListener('input',e=>{
   if(S.before){S.before=false;$('before').setAttribute('aria-pressed','false')}
   preview(true);clearTimeout(tt);const p=S.act;tt=setTimeout(()=>queue([p]),300);
 });
-panel.addEventListener('change',e=>{if(S.act&&e.target.type==='range'&&e.target.id!=='qual')commit(S.act)});
+panel.addEventListener('change',e=>{const r=e.target;if(!S.act||r.type!=='range'||r.id==='qual')return;const id=r.id.slice(2);commit(S.act,r.getAttribute('aria-label')+(/^m[hsl]$/.test(id)?' ('+COL[S.col][0]+')':''))});
 panel.addEventListener('dblclick',e=>{
   const id=e.target.dataset&&e.target.dataset.r;if(!id||!S.act)return;
-  const k=keyOf(id);S.act.adj[k]=DEF[k];commit(S.act);syncPanel();preview();
+  const k=keyOf(id);S.act.adj[k]=DEF[k];commit(S.act,'إرجاع '+e.target.textContent);preview();
 });
 $('sw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.col=+b.dataset.i;for(const x of $('sw').children)x.setAttribute('aria-pressed',x===b);syncPanel()});
-$('bw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!S.act)return;S.act.adj.bw=+b.dataset.v;commit(S.act);preview()});
+$('bw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!S.act)return;S.act.adj.bw=+b.dataset.v;commit(S.act,b.textContent);preview()});
 
-$('reset').onclick=()=>{if(!S.act)return;S.act.adj=def();commit(S.act);preview()};
-function undo(){const p=S.act;if(!p||!p.undo.length)return;p.redo.push({...p.adj});p.adj=p.undo.pop();p.last={...p.adj};syncPanel();preview();queue([p])}
-function redo(){const p=S.act;if(!p||!p.redo.length)return;p.undo.push({...p.adj});p.adj=p.redo.pop();p.last={...p.adj};syncPanel();preview();queue([p])}
+$('reset').onclick=()=>{if(!S.act)return;S.act.adj=def();commit(S.act,'إعادة ضبط «'+S.act.name+'»');preview()};
+$('delOne').onclick=()=>{if(S.act)removePhotos([S.act],'حذف «'+S.act.name+'»')};
 $('undo').onclick=undo;$('redo').onclick=redo;
 
 /* before / after: tap toggles, long-press shows while held */
@@ -447,7 +496,8 @@ function pasteTo(list){
   if(!S.clip||!list.length)return;
   const gs=PG.map(g=>g[0]).filter(g=>$('pg-'+g).checked);
   if(!gs.length){note('اختار على الأقل مجموعة وحدة للصق');return}
-  for(const p of list){for(const k of ALL)if(gs.includes(GROUP[k]))p.adj[k]=S.clip[k];commit(p)}
+  for(const p of list)for(const k of ALL)if(gs.includes(GROUP[k]))p.adj[k]=S.clip[k];
+  commit(list,'لصق على '+list.length+' صورة');
   syncPanel();preview();note('تم اللصق على '+list.length+' صورة');
 }
 $('copy').onclick=copy;
@@ -472,7 +522,7 @@ function drawPresets(){
     const b=document.createElement('button');b.textContent=name;b.onclick=()=>{
       if(!S.act){note('افتح صورة الأول');return}
       for(const k of ALL)if(!POS.has(k))S.act.adj[k]=DEF[k];
-      Object.assign(S.act.adj,vals);commit(S.act);preview();
+      Object.assign(S.act.adj,vals);commit(S.act,'إعداد «'+name+'»');preview();
     };
     c.appendChild(b);
     if(i!=null){const x=document.createElement('button');x.className='x';x.textContent='×';x.setAttribute('aria-label','حذف '+name);x.onclick=()=>{mine.splice(i,1);savePre();drawPresets()};c.appendChild(x)}
@@ -491,13 +541,11 @@ $('pSave').onclick=()=>{
 /* ---------- template + options ---------- */
 async function setTpl(f){
   if(!f)return;
-  try{S.tpl=await loadImg(f)}catch(e){return}
-  $('tplImg').src=S.tpl.src;$('tplSize').textContent=S.tpl.naturalWidth+' × '+S.tpl.naturalHeight+' بكسل';
-  $('tplBox').hidden=false;$('tplX').hidden=false;$('tplDrop').hidden=true;
-  queue(S.ph);preview();
+  let im;try{im=await loadImg(f)}catch(e){return}
+  const before=tplState();setTplState({...before,tpl:im});record({type:'tpl',label:'تغيير القالب',before,after:tplState()});
 }
 $('tplIn').onchange=e=>{setTpl(e.target.files[0]);e.target.value=''};
-$('tplX').onclick=()=>{S.tpl=null;$('tplBox').hidden=true;$('tplX').hidden=true;$('tplDrop').hidden=false;queue(S.ph);preview()};
+$('tplX').onclick=()=>{const before=tplState();setTplState({...before,tpl:null});record({type:'tpl',label:'إزالة القالب',before,after:tplState()})};
 $('phIn').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
 for(const [el,fn] of [['tplDrop',f=>setTpl(f[0])],['phDrop',f=>addPhotos(f)]]){
   const d=$(el);
@@ -506,8 +554,10 @@ for(const [el,fn] of [['tplDrop',f=>setTpl(f[0])],['phDrop',f=>addPhotos(f)]]){
   d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('on');fn([...e.dataTransfer.files])});
 }
 function seg(id,key,after){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S[key]=b.dataset.v;for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);after&&after()})}
-seg('mode','mode',()=>{queue(S.ph);preview()});
-seg('fit','fit',()=>{queue(S.ph);preview()});
+for(const [id,lab] of [['mode','مكان القالب'],['fit','ملاءمة الصورة']])$(id).addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.dataset.v===S[id])return;
+  const before=tplState();setTplState({...before,[id]:b.dataset.v});record({type:'tpl',label:lab+': '+b.textContent,before,after:tplState()});
+});
 seg('fmt','fmt');seg('which','which');
 $('qual').oninput=e=>$('qualO').textContent=e.target.value;
 
@@ -515,8 +565,7 @@ $('selAll').onclick=()=>{S.ph.forEach(p=>p.sel=true);grid()};
 $('selNone').onclick=()=>{S.ph.forEach(p=>p.sel=false);grid()};
 $('rmSel').onclick=()=>{
   if(!S.ph.some(p=>p.sel))return;
-  S.ph=S.ph.filter(p=>{if(p.sel){URL.revokeObjectURL(p.img.src);return false}return true});
-  if(S.act&&!S.ph.includes(S.act))setAct(S.ph[0]||null);else grid();
+  const l=S.ph.filter(p=>p.sel);removePhotos(l,'حذف '+l.length+' صورة');
 };
 
 /* keyboard */
@@ -527,6 +576,8 @@ addEventListener('keydown',e=>{
   else if(c&&e.shiftKey&&e.code==='KeyV'){e.preventDefault();pasteTo(S.ph.filter(p=>p.sel))}
   else if(c&&e.shiftKey&&e.code==='KeyZ'){e.preventDefault();redo()}
   else if(c&&e.code==='KeyZ'){e.preventDefault();undo()}
+  else if(c&&e.code==='KeyY'){e.preventDefault();redo()}
+  else if((e.key==='Delete')&&S.act&&e.target.type!=='range'){removePhotos([S.act],'حذف «'+S.act.name+'»')}
   else if(e.key==='\\'&&S.act){setBefore(!S.before)}
   else if(e.target.type!=='range'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){step(e.key==='ArrowLeft'?1:-1)}
 });
